@@ -6,6 +6,8 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+from signal_levels import hesapla_seviyeler
+
 
 TOKEN = os.getenv("TELEGRAM_TOKEN")
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
@@ -61,7 +63,7 @@ def tara(hisse):
     loss = -delta.clip(upper=0).rolling(14).mean()
     rs = gain / loss.replace(0, float("nan"))
     veri["RSI"] = 100 - (100 / (1 + rs))
-    veri["HACIM"] = veri["Volume"].rolling(20).mean()
+    veri["HACIM"] = veri["Volume"].shift(1).rolling(20).mean()
 
     son = veri.iloc[-1]
     onceki = veri.iloc[-2]
@@ -86,11 +88,19 @@ def tara(hisse):
 
     if al or sat:
         yon = "AL 🟢" if al else "SAT 🔴"
+        stop, t1, t2, t3 = hesapla_seviyeler(
+            son["Close"],
+            son["High"],
+            son["Low"],
+            al,
+        )
         mesaj = (
             "BIST 100 TREND SİNYALİ\n"
             f"Hisse: {hisse}\n"
             f"Sinyal: {yon}\n"
             f"Fiyat: {son['Close']:.2f}\n"
+            f"Stop: {stop:.2f}\n"
+            f"T1: {t1:.2f} | T2: {t2:.2f} | T3: {t3:.2f}\n"
             f"RSI: {son['RSI']:.1f}\n"
             f"Hacim: {son['Volume'] / son['HACIM']:.2f}x\n"
             f"Zaman: {datetime.now()}"

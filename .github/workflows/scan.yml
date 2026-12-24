@@ -26,6 +26,9 @@ jobs:
       - name: Gerekli paketleri yükle
         run: pip install -r requirements.txt
 
+      - name: Sinyal seviye testlerini çalıştır
+        run: python -m unittest discover -s tests
+
       - name: Telegram bağlantısını test et
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -77,16 +80,21 @@ jobs:
               "⚠️ DEMO — GERÇEK PİYASA SİNYALİ DEĞİLDİR\n"
               "BIST 100 · 5 dakika grafiği\n"
               "Hisse: THYAO.IS (temsili)\n"
+              "Sinyal mumu boyu: 3.00 (temsili)\n"
           )
           ornekler = [
               ortak
               + "Sinyal: AL 🟢 (örnek)\n"
               + "Fiyat: 300.00 (temsili)\n"
+              + "Stop: 298.50\n"
+              + "T1: 303.00 | T2: 306.00 | T3: 309.00\n"
               + "RSI: 55.2 (temsili)\n"
               + "Hacim: 1.60x (temsili)",
               ortak
               + "Sinyal: SAT 🔴 (örnek)\n"
               + "Fiyat: 299.00 (temsili)\n"
+              + "Stop: 301.00\n"
+              + "T1: 296.00 | T2: 293.00 | T3: 290.00\n"
               + "RSI: 44.8 (temsili)\n"
               + "Hacim: 1.70x (temsili)",
           ]
