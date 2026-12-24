@@ -2,14 +2,17 @@ name: BIST100 Trend Tarayıcı
 
 on:
   workflow_dispatch:
-    inputs:
-      send_demo_signals:
-        description: "Telegram'a ornek AL/SAT demo bildirimleri gonder"
-        required: false
-        type: boolean
-        default: false
   schedule:
-    - cron: "*/15 * * * 1-5"
+    - cron: "*/5 7-14 * * 1-5"
+    - cron: "0 15 * * 1-5"
+
+concurrency:
+  group: bist100-trend-scan
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   scan:
@@ -22,98 +25,61 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
 
-      - name: Gerekli paketleri yükle
+      - name: Gerekli paketleri yukle
         run: pip install -r requirements.txt
 
-      - name: Sinyal seviye testlerini çalıştır
+      - name: Testleri calistir
         run: python -m unittest discover -s tests
 
-      - name: Telegram bağlantısını test et
-        if: github.event_name == 'workflow_dispatch'
+      - name: Onceki bildirim durumunu geri yukle
         env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python - <<'PY'
-          import os
-          import requests
+          mkdir -p state
+          previous_run="$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow scan.yml \
+            --status completed \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId // empty')"
+          if [ -n "$previous_run" ]; then
+            if gh run download "$previous_run" \
+              --repo "$GITHUB_REPOSITORY" \
+              --name scan-state \
+              --dir state; then
+              echo "Onceki sinyal durumu geri yuklendi"
+            else
+              echo "::warning::Onceki sinyal durumu bulunamadi; yinelenen sinyal kontrolunu dogrulayin"
+            fi
+          else
+            echo "Onceki tamamlanmis tarama yok; ilk tarama"
+          fi
 
-          token = os.environ["TELEGRAM_TOKEN"]
-          chat_id = os.environ["TELEGRAM_CHAT_ID"]
-          text = "BIST100 Trend Robotu: Telegram bağlantı testi başarılı."
-
-          me = requests.get(
-              f"https://api.telegram.org/bot{token}/getMe",
-              timeout=15,
-          )
-          me.raise_for_status()
-          me_json = me.json()
-          if not me_json.get("ok"):
-              raise RuntimeError("Telegram bot kimliği doğrulanamadı")
-
-          sent = requests.post(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              data={"chat_id": chat_id, "text": text},
-              timeout=15,
-          )
-          sent.raise_for_status()
-          sent_json = sent.json()
-          if not sent_json.get("ok"):
-              raise RuntimeError("Telegram test mesajı gönderilemedi")
-
-          print("Telegram bot ve chat bağlantısı doğrulandı")
-          PY
-
-      - name: Örnek AL/SAT bildirimlerini gönder
-        if: github.event_name == 'workflow_dispatch' && inputs.send_demo_signals
+      - name: BIST100 taramasini calistir
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          python - <<'PY'
-          import os
-          import requests
-
-          url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage"
-          ortak = (
-              "⚠️ DEMO — GERÇEK PİYASA SİNYALİ DEĞİLDİR\n"
-              "BIST 100 · 5 dakika grafiği\n"
-              "Hisse: THYAO.IS (temsili)\n"
-              "Sinyal mumu boyu: 3.00 (temsili)\n"
-          )
-          ornekler = [
-              ortak
-              + "Sinyal: AL 🟢 (örnek)\n"
-              + "Fiyat: 300.00 (temsili)\n"
-              + "Stop: 298.50\n"
-              + "T1: 303.00 | T2: 306.00 | T3: 309.00\n"
-              + "RSI: 55.2 (temsili)\n"
-              + "Hacim: 1.60x (temsili)",
-              ortak
-              + "Sinyal: SAT 🔴 (örnek)\n"
-              + "Fiyat: 299.00 (temsili)\n"
-              + "Stop: 301.00\n"
-              + "T1: 296.00 | T2: 293.00 | T3: 290.00\n"
-              + "RSI: 44.8 (temsili)\n"
-              + "Hacim: 1.70x (temsili)",
-          ]
-
-          for text in ornekler:
-              response = requests.post(
-                  url,
-                  data={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text},
-                  timeout=15,
-              )
-              response.raise_for_status()
-              if not response.json().get("ok"):
-                  raise RuntimeError("Telegram demo bildirimi gonderilemedi")
-
-          print("DEMO AL ve SAT bildirimleri Telegram'a gönderildi")
-          PY
-
-      - name: BIST taramasını çalıştır
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SIGNAL_STATE_FILE: state/signal-state.json
+          SCAN_REPORT_FILE: scan-report.json
         run: python main.py
+
+      - name: Bildirim durumunu kaydet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-state
+          path: state/signal-state.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Tarama raporunu kaydet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-report
+          path: scan-report.json
+          if-no-files-found: warn
+          retention-days: 30
