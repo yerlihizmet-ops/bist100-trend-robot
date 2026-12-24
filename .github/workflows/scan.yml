@@ -2,6 +2,12 @@ name: BIST100 Trend Tarayıcı
 
 on:
   workflow_dispatch:
+    inputs:
+      send_demo_signals:
+        description: "Telegram'a ornek AL/SAT demo bildirimleri gonder"
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "*/15 * * * 1-5"
 
@@ -21,6 +27,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Telegram bağlantısını test et
+        if: github.event_name == 'workflow_dispatch'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -53,6 +60,48 @@ jobs:
               raise RuntimeError("Telegram test mesajı gönderilemedi")
 
           print("Telegram bot ve chat bağlantısı doğrulandı")
+          PY
+
+      - name: Örnek AL/SAT bildirimlerini gönder
+        if: github.event_name == 'workflow_dispatch' && inputs.send_demo_signals
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import os
+          import requests
+
+          url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage"
+          ortak = (
+              "⚠️ DEMO — GERÇEK PİYASA SİNYALİ DEĞİLDİR\n"
+              "BIST 100 · 5 dakika grafiği\n"
+              "Hisse: THYAO.IS (temsili)\n"
+          )
+          ornekler = [
+              ortak
+              + "Sinyal: AL 🟢 (örnek)\n"
+              + "Fiyat: 300.00 (temsili)\n"
+              + "RSI: 55.2 (temsili)\n"
+              + "Hacim: 1.60x (temsili)",
+              ortak
+              + "Sinyal: SAT 🔴 (örnek)\n"
+              + "Fiyat: 299.00 (temsili)\n"
+              + "RSI: 44.8 (temsili)\n"
+              + "Hacim: 1.70x (temsili)",
+          ]
+
+          for text in ornekler:
+              response = requests.post(
+                  url,
+                  data={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text},
+                  timeout=15,
+              )
+              response.raise_for_status()
+              if not response.json().get("ok"):
+                  raise RuntimeError("Telegram demo bildirimi gonderilemedi")
+
+          print("DEMO AL ve SAT bildirimleri Telegram'a gönderildi")
           PY
 
       - name: BIST taramasını çalıştır
